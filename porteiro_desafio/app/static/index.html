@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Porteiro — Desafio Falado</title>
+<style>
+  :root{--bg:#0f1115;--card:#171a21;--line:#2a2f3a;--txt:#e8eaed;--dim:#9aa4b2;--acc:#4f8cff;--ok:#2ecc71;--bad:#ff5f56}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  header{padding:18px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+  header h1{font-size:17px;margin:0;font-weight:650}
+  main{padding:16px;max-width:900px;margin:0 auto}
+  h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin:26px 0 10px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px}
+  label{display:block;font-size:12px;color:var(--dim);margin:10px 0 4px}
+  input,textarea,select{width:100%;background:#0e1116;border:1px solid var(--line);color:var(--txt);border-radius:9px;padding:9px 10px;font:inherit}
+  textarea{min-height:64px;resize:vertical}
+  .row{display:flex;gap:10px;flex-wrap:wrap}
+  .row>*{flex:1;min-width:150px}
+  button{background:#222834;color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:9px 12px;font:inherit;cursor:pointer}
+  button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+  button.dgr{color:#ffb3ae}
+  button:active{transform:translateY(1px)}
+  .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .pill{display:inline-block;background:#202634;border:1px solid var(--line);border-radius:999px;padding:4px 10px;margin:0 6px 6px 0;font-size:13px}
+  .muted{color:var(--dim);font-size:13px}
+  .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#202634;border:1px solid var(--line);border-radius:10px;padding:10px 14px;opacity:0;transition:.25s;pointer-events:none}
+  .toast.on{opacity:1}
+</style>
+</head>
+<body>
+<header>
+  <span style="font-size:20px">🚪</span>
+  <h1>Porteiro — Desafio Falado</h1>
+</header>
+<main>
+  <p class="muted">Fonte única do cadastro. O daemon lê <b>GET /api/pessoas</b> a cada desafio. Vozes são as do TTS do Home Assistant (ex.: Charon, Kore).</p>
+
+  <h2>Pessoas</h2>
+  <div id="pessoas"></div>
+  <button class="pri" onclick="addPessoa()">+ Adicionar pessoa</button>
+
+  <h2>Rostos cadastrados no CodeProject.AI</h2>
+  <div class="card" id="rostos"><span class="muted">carregando…</span></div>
+
+  <h2>Teste</h2>
+  <div class="card">
+    <p class="muted">Dispara o desafio agora, no daemon. Com o automático pausado, é o modo de testar.</p>
+    <div class="acts"><button class="pri" onclick="dispararTeste()">▶ Disparar teste no daemon</button></div>
+  </div>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+const API = location.pathname.replace(/\/+$/,'') + '/api/';
+const VOZES = ['Charon','Kore','Alnilam','Orus','Gacrux','Sulafat','Sadaltager','Rasalgethi','Schedar','Leda','Aoede','Callirrhoe','Zephyr'];
+let dados = {};
+
+const $ = s => document.querySelector(s);
+const api = async (p, o={}) => { const r = await fetch(API+p, o); if(!r.ok) throw new Error(await r.text()); return r.headers.get('content-type')?.includes('json') ? r.json() : r; };
+const toast = m => { const t=$('#toast'); t.textContent=m; t.classList.add('on'); setTimeout(()=>t.classList.remove('on'),1800); };
+
+function vozSelect(id, val){
+  const opts = VOZES.map(v=>`<option ${v===val?'selected':''}>${v}</option>`).join('');
+  return `<select id="${id}">${opts}${VOZES.includes(val)?'':`<option selected>${val||''}</option>`}</select>`;
+}
+
+function render(){
+  $('#pessoas').innerHTML = Object.keys(dados).map(nome=>{
+    const p = dados[nome];
+    const id = nome.replace(/\W/g,'_');
+    return `<div class="card">
+      <label>Pessoa (nome exatamente como o reconhecimento devolve)</label>
+      <input id="nome_${id}" value="${nome}">
+      <label>Pergunta — texto</label>
+      <input id="pt_${id}" value="${(p.pergunta?.texto||'').replace(/"/g,'&quot;')}">
+      <div class="row"><div><label>Pergunta — voz</label>${vozSelect('pv_'+id, p.pergunta?.voz||'')}</div>
+        <div><label>Limiar (0–1)</label><input id="lim_${id}" type="number" step="0.05" min="0" max="1" value="${p.limiar??0.6}"></div></div>
+      <label>Respostas aceitas (uma por linha)</label>
+      <textarea id="rs_${id}">${(p.respostas||[]).join('\n')}</textarea>
+      <label>Frase de sucesso — texto</label>
+      <input id="st_${id}" value="${(p.sucesso?.texto||'').replace(/"/g,'&quot;')}">
+      <label>Frase de sucesso — voz</label>
+      ${vozSelect('sv_'+id, p.sucesso?.voz||'')}
+      <div class="acts">
+        <button class="pri" onclick="salvar('${id}')">Salvar</button>
+        <button onclick="previa('pt_${id}','pv_${id}')">🔊 Ouvir pergunta</button>
+        <button onclick="previa('st_${id}','sv_${id}')">🔊 Ouvir sucesso</button>
+        <button class="dgr" onclick="remover('${id}')">Remover</button>
+      </div></div>`;
+  }).join('') || '<p class="muted">nenhuma pessoa cadastrada</p>';
+}
+
+async function carregar(){ dados = await api('pessoas'); render(); carregarRostos(); }
+
+async function carregarRostos(){
+  const r = await api('rostos'); const el = $('#rostos');
+  const lista = r.rostos||[];
+  el.innerHTML = (lista.length? lista.map(n=>`<span class="pill">${n} <a href="#" onclick="rmRosto('${n}');return false" style="color:#ffb3ae;text-decoration:none">✕</a></span>`).join('')
+    : '<span class="muted">nenhum rosto na base</span>')
+    + `<div class="acts" style="margin-top:10px">
+         <button onclick="cadRostoSnapshot('${Object.keys(dados)[0]||'Henrique'}')">📸 Cadastrar rosto (foto agora)</button>
+         <button onclick="testarRosto()">🎯 Testar reconhecimento (ao vivo)</button>
+       </div>
+       <p class="muted" style="margin-top:10px">O cadastro por snapshot usa a pessoa selecionada na sua lista (a primeira). Para cadastrar outra, renomeie a 1ª ou use o upload abaixo.</p>
+       <input type="file" accept="image/*" onchange="cadRostoUpload(event)">`;
+}
+
+function campos(id){
+  return {
+    pergunta:{ texto:$('#pt_'+id).value.trim(), voz:$('#pv_'+id).value },
+    respostas:$('#rs_'+id).value.split('\n').map(s=>s.trim()).filter(Boolean),
+    limiar:parseFloat($('#lim_'+id).value)||0.6,
+    sucesso:{ texto:$('#st_'+id).value.trim(), voz:$('#sv_'+id).value },
+  };
+}
+
+async function salvar(id){
+  const nome = $('#nome_'+id).value.trim();
+  if(!nome) return toast('informe o nome');
+  await api('pessoas/'+encodeURIComponent(nome), {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(campos(id))});
+  toast('salvo'); carregar();
+}
+
+async function remover(id){
+  const nome = $('#nome_'+id).value.trim();
+  if(!confirm('Remover '+nome+'?')) return;
+  await api('pessoas/'+encodeURIComponent(nome), {method:'DELETE'});
+  toast('removida'); carregar();
+}
+
+function addPessoa(){
+  const nome = prompt('Nome da pessoa (como o reconhecimento devolve):');
+  if(!nome) return;
+  dados[nome] = {pergunta:{texto:'',voz:'Charon'}, respostas:[], limiar:0.6, sucesso:{texto:'',voz:'Kore'}};
+  render();
+}
+
+async function previa(idTxt, idVoz){
+  const texto = $('#'+idTxt).value.trim();
+  if(!texto) return toast('texto vazio');
+  try{
+    const r = await fetch(API+'previa', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({texto, voz:$('#'+idVoz).value})});
+    if(!r.ok) throw new Error(await r.text());
+    const b = await r.blob(); new Audio(URL.createObjectURL(b)).play();
+  }catch(e){ toast('falha na prévia: '+e.message); }
+}
+
+async function cadRostoSnapshot(nome){
+  const n = prompt('Cadastrar rosto para qual nome?', nome);
+  if(!n) return;
+  try{ const r = await api('rostos/'+encodeURIComponent(n)+'/snapshot', {method:'POST'});
+    toast(r.success===false ? ('falhou: '+(r.error||'')) : ('rosto de '+n+' cadastrado')); carregarRostos();
+  }catch(e){ toast('erro: '+e.message); }
+}
+
+async function cadRostoUpload(ev){
+  const f = ev.target.files[0]; if(!f) return;
+  const n = prompt('Cadastrar esta imagem para qual nome?', Object.keys(dados)[0]||'Henrique');
+  if(!n) return;
+  const fd = new FormData(); fd.append('arquivo', f);
+  const r = await api('rostos/'+encodeURIComponent(n)+'/upload', {method:'POST', body:fd});
+  toast(r.success===false ? ('falhou: '+(r.error||'')) : ('rosto de '+n+' cadastrado')); carregarRostos();
+}
+
+async function rmRosto(n){
+  if(!confirm('Remover o rosto "'+n+'" da base?')) return;
+  await api('rostos/'+encodeURIComponent(n), {method:'DELETE'}); toast('removido'); carregarRostos();
+}
+
+async function testarRosto(){
+  try{ const r = await api('rostos/teste/testar', {method:'POST'});
+    const p = (r.predictions||[]).map(x=>`${x.userid} ${(x.confidence*100).toFixed(0)}%`).join(', ') || 'nenhum rosto';
+    toast('agora: '+p);
+  }catch(e){ toast('erro: '+e.message); }
+}
+
+async function dispararTeste(){
+  try{ await api('teste', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({})}); toast('teste disparado'); }
+  catch(e){ toast('falhou: '+e.message); }
+}
+
+carregar();
+</script>
+</body>
+</html>

@@ -1,0 +1,258 @@
+"""
+Add-on: Porteiro — Desafio Falado.
+Painel (ingress) + API que e a FONTE UNICA DA VERDADE do cadastro de pessoas
+(pergunta / respostas / frase de sucesso / voz) e do cadastro de rostos no
+CodeProject.AI.
+
+O daemon do Jarvis (porteiro-auto.py) consome GET /api/pessoas a cada desafio.
+"""
+import hashlib
+import io
+import json
+import os
+import re
+import unicodedata
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import requests
+from fastapi import Body, FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+
+DATA = Path(os.environ.get("PORTEIRO_DATA", "/data"))
+DATA.mkdir(parents=True, exist_ok=True)
+PESSOAS_FILE = DATA / "pessoas.json"
+CACHE = DATA / "cache"
+CACHE.mkdir(parents=True, exist_ok=True)
+STATIC = Path(__file__).parent / "static"
+
+DEFAULT = {
+    "Henrique": {
+        "pergunta": {"texto": "Volte a dizer os antigos juramentos!", "voz": "Charon"},
+        "respostas": ["jornada antes do destino"],
+        "limiar": 0.6,
+        "sucesso": {"texto": "Estas palavras foram aceitas, entre.", "voz": "Charon"},
+    }
+}
+
+app = FastAPI(title="Porteiro — Desafio Falado")
+
+
+# ---------------------------------------------------------------- opcoes / HA
+def opcoes() -> Dict[str, Any]:
+    try:
+        return json.loads((DATA / "options.json").read_text())
+    except Exception:
+        return {}
+
+
+def token_supervisor() -> Optional[str]:
+    # homeassistant_api: true -> o Supervisor injeta SUPERVISOR_TOKEN
+    return os.environ.get("SUPERVISOR_TOKEN")
+
+
+def ha_api(path: str) -> str:
+    return "http://supervisor/core/api" + path
+
+
+def tts_mp3(texto: str, voz: str = "", engine: str = "") -> bytes:
+    """Sintetiza 'texto' no HA e devolve o MP3 (para previa no navegador)."""
+    o = opcoes()
+    engine = engine or o.get("tts_engine", "tts.google_ai_tts")
+    tok = token_supervisor()
+    if not tok:
+        raise HTTPException(500, "SUPERVISOR_TOKEN ausente (homeassistant_api precisa estar ligado)")
+    payload: Dict[str, Any] = {"engine_id": engine, "message": texto, "language": "pt-BR"}
+    if voz:
+        payload["options"] = {"voice": voz}
+    r = requests.post(ha_api("/tts_get_url"), json=payload,
+                      headers={"Authorization": f"Bearer {tok}"}, timeout=30)
+    if r.status_code >= 300:
+        raise HTTPException(502, f"tts_get_url falhou: {r.status_code} {r.text[:200]}")
+    url = r.json().get("url")
+    if not url:
+        raise HTTPException(502, "tts_get_url sem url")
+    a = requests.get(url, timeout=30)
+    if a.status_code >= 300:
+        raise HTTPException(502, f"download do TTS falhou: {a.status_code}")
+    return a.content
+
+
+# ---------------------------------------------------------------- armazenamento
+def slug(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "_", s.lower()).strip("_") or "pessoa"
+
+
+def carrega() -> Dict[str, Any]:
+    if not PESSOAS_FILE.exists():
+        PESSOAS_FILE.write_text(json.dumps(DEFAULT, ensure_ascii=False, indent=2))
+    try:
+        d = json.loads(PESSOAS_FILE.read_text())
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def salva(d: Dict[str, Any]) -> None:
+    PESSOAS_FILE.write_text(json.dumps(d, ensure_ascii=False, indent=2))
+
+
+def pessoa_norm(nome: str) -> str:
+    """Aceita o nome exatamente como o CodeProject.AI devolve (case-insensitive)."""
+    d = carrega()
+    for k in d:
+        if k.lower() == nome.lower().strip():
+            return k
+    return nome.strip()
+
+
+# ---------------------------------------------------------------- CodeProject.AI
+def cp_url() -> str:
+    return opcoes().get("codeproject_url", "http://192.168.15.5:32168").rstrip("/")
+
+
+def cp_list() -> List[str]:
+    try:
+        r = requests.post(f"{cp_url()}/v1/vision/face/list", timeout=15)
+        return r.json().get("faces", []) or []
+    except Exception:
+        return []
+
+
+def cp_register(image_bytes: bytes, nome: str) -> Dict[str, Any]:
+    try:
+        r = requests.post(f"{cp_url()}/v1/vision/face/register",
+                          files={"image": ("foto.jpg", image_bytes, "image/jpeg")},
+                          data={"userid": nome}, timeout=60)
+        return r.json()
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+
+def cp_delete(nome: str) -> Dict[str, Any]:
+    try:
+        r = requests.post(f"{cp_url()}/v1/vision/face/delete",
+                          data={"userid": nome}, timeout=30)
+        return r.json()
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+
+def snapshot_camera() -> bytes:
+    o = opcoes()
+    base = o.get("cam_url", "http://192.168.15.230").rstrip("/")
+    user = o.get("cam_user", "admin")
+    senha = o.get("cam_pass", "")
+    url = f"{base}/ISAPI/Streaming/channels/101/picture"
+    r = requests.get(url, auth=requests.auth.HTTPDigestAuth(user, senha), timeout=15)
+    if r.status_code >= 300 or not r.content[:3] == b"\xff\xd8\xff":
+        raise HTTPException(502, f"snapshot falhou ({r.status_code}); confira cam_url/cam_pass nas opções do add-on")
+    return r.content
+
+
+# ---------------------------------------------------------------- UI + API
+@app.get("/")
+def home():
+    return FileResponse(STATIC / "index.html")
+
+
+@app.get("/api/saude")
+def saude():
+    return {"ok": True, "pessoas": list(carrega()), "rostos": cp_list()}
+
+
+@app.get("/api/opcoes")
+def get_opcoes():
+    o = dict(opcoes())
+    o.pop("cam_pass", None)          # nunca devolve a senha
+    return o
+
+
+@app.get("/api/pessoas")
+def get_pessoas():
+    """Fonte unica da verdade — consumida pelo daemon do Jarvis."""
+    return JSONResponse(carrega())
+
+
+@app.put("/api/pessoas/{nome}")
+def put_pessoa(nome: str, corpo: Dict[str, Any] = Body(...)):
+    d = carrega()
+    chave = pessoa_norm(nome)
+    d[chave] = corpo
+    salva(d)
+    return {"ok": True, "pessoa": chave}
+
+
+@app.delete("/api/pessoas/{nome}")
+def del_pessoa(nome: str):
+    d = carrega()
+    chave = pessoa_norm(nome)
+    if chave not in d:
+        raise HTTPException(404, "pessoa não encontrada")
+    d.pop(chave)
+    salva(d)
+    return {"ok": True}
+
+
+@app.get("/api/rostos")
+def get_rostos():
+    return {"rostos": cp_list()}
+
+
+@app.post("/api/rostos/{nome}/snapshot")
+def rosto_por_snapshot(nome: str):
+    """Tira a foto AGORA do porteiro e cadastra o rosto (o jeito fácil)."""
+    img = snapshot_camera()
+    return cp_register(img, nome)
+
+
+@app.post("/api/rostos/{nome}/upload")
+async def rosto_por_upload(nome: str, arquivo: UploadFile = File(...)):
+    img = await arquivo.read()
+    return cp_register(img, nome)
+
+
+@app.delete("/api/rostos/{nome}")
+def rosto_del(nome: str):
+    return cp_delete(nome)
+
+
+@app.post("/api/rostos/{nome}/testar")
+def rosto_testar(nome: str):
+    """Testa o reconhecimento com uma foto ao vivo (não cadastra)."""
+    img = snapshot_camera()
+    try:
+        r = requests.post(f"{cp_url()}/v1/vision/face/recognize",
+                          files={"image": ("foto.jpg", img, "image/jpeg")},
+                          data={"min_confidence": 0.4}, timeout=30)
+        return r.json()
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+
+@app.post("/api/previa")
+def previa(corpo: Dict[str, Any] = Body(...)):
+    """Devolve o MP3 da fala (pergunta ou sucesso) para ouvir no navegador."""
+    texto = (corpo.get("texto") or "").strip()
+    if not texto:
+        raise HTTPException(400, "texto vazio")
+    mp3 = tts_mp3(texto, voz=corpo.get("voz", ""))
+    return Response(content=mp3, media_type="audio/mpeg")
+
+
+@app.post("/api/teste")
+def teste(corpo: Dict[str, Any] = Body(default={})):
+    """Dispara o desafio no daemon (sem abrir a porta, se o modo teste estiver ligado)."""
+    o = opcoes()
+    base = o.get("daemon_url", "http://192.168.15.5:9999").rstrip("/")
+    pessoa = corpo.get("pessoa") or next(iter(carrega()), "Henrique")
+    try:
+        r = requests.post(f"{base}/desafio", params={"pessoa": pessoa}, timeout=15)
+        return {"ok": r.status_code < 300, "status": r.status_code}
+    except Exception as e:
+        raise HTTPException(502, f"daemon inacessível ({base}): {e}")
+
+
+app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
