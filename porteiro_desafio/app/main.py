@@ -11,6 +11,7 @@ import io
 import json
 import os
 import re
+import time
 import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -141,15 +142,22 @@ def cp_delete(nome: str) -> Dict[str, Any]:
 
 
 def snapshot_camera() -> bytes:
+    """Foto AGORA do porteiro. Preferência: o daemon do Jarvis (não exige a senha aqui)."""
     o = opcoes()
-    base = o.get("cam_url", "http://192.168.15.230").rstrip("/")
-    user = o.get("cam_user", "admin")
-    senha = o.get("cam_pass", "")
-    url = f"{base}/ISAPI/Streaming/channels/101/picture"
-    r = requests.get(url, auth=requests.auth.HTTPDigestAuth(user, senha), timeout=15)
-    if r.status_code >= 300 or not r.content[:3] == b"\xff\xd8\xff":
-        raise HTTPException(502, f"snapshot falhou ({r.status_code}); confira cam_url/cam_pass nas opções do add-on")
-    return r.content
+    base = o.get("daemon_url", "http://192.168.15.5:9999").rstrip("/")
+    try:
+        r = requests.get(f"{base}/snapshot", timeout=20)
+        if r.status_code == 200 and r.content[:3] == b"\xff\xd8\xff":
+            return r.content
+    except Exception:
+        pass
+    cbase = o.get("cam_url", "http://192.168.15.230").rstrip("/")
+    r = requests.get(f"{cbase}/ISAPI/Streaming/channels/101/picture",
+                     auth=requests.auth.HTTPDigestAuth(o.get("cam_user", "admin"), o.get("cam_pass", "")),
+                     timeout=15)
+    if r.status_code < 300 and r.content[:3] == b"\xff\xd8\xff":
+        return r.content
+    raise HTTPException(502, "sem snapshot (daemon e câmera falharam) — confira daemon_url / cam_pass")
 
 
 # ---------------------------------------------------------------- UI + API
@@ -244,15 +252,67 @@ def previa(corpo: Dict[str, Any] = Body(...)):
 
 @app.post("/api/teste")
 def teste(corpo: Dict[str, Any] = Body(default={})):
-    """Dispara o desafio no daemon (sem abrir a porta, se o modo teste estiver ligado)."""
-    o = opcoes()
-    base = o.get("daemon_url", "http://192.168.15.5:9999").rstrip("/")
+    """Enfileira um teste; o daemon do Jarvis consome a fila (ele faz polling)."""
     pessoa = corpo.get("pessoa") or next(iter(carrega()), "Henrique")
+    enfileira("teste", pessoa)
+    return {"ok": True, "fila": len(fila())}
+
+
+# ------------------------------------------------------- fila de comandos
+# O daemon (no PC do Hermes) nao e alcancavel daqui, entao invertemos:
+# o add-on ENFILEIRA e o daemon consome. Sem porta nova, sem senha da camera.
+def fila() -> List[Dict[str, Any]]:
     try:
-        r = requests.post(f"{base}/desafio", params={"pessoa": pessoa}, timeout=15)
-        return {"ok": r.status_code < 300, "status": r.status_code}
-    except Exception as e:
-        raise HTTPException(502, f"daemon inacessível ({base}): {e}")
+        return json.loads((DATA / "comandos.json").read_text())
+    except Exception:
+        return []
+
+
+def enfileira(tipo: str, nome: str = "") -> None:
+    f = fila()
+    f.append({"tipo": tipo, "nome": nome, "ts": time.time()})
+    (DATA / "comandos.json").write_text(json.dumps(f, ensure_ascii=False))
+
+
+@app.get("/api/comandos")
+def get_comandos():
+    return fila()
+
+
+@app.post("/api/comandos/consumir")
+def consumir_comando():
+    f = fila()
+    if not f:
+        return {}
+    cmd = f.pop(0)
+    (DATA / "comandos.json").write_text(json.dumps(f, ensure_ascii=False))
+    return cmd
+
+
+@app.post("/api/resultados")
+def post_resultado(corpo: Dict[str, Any] = Body(...)):
+    try:
+        res = json.loads((DATA / "resultados.json").read_text())
+    except Exception:
+        res = []
+    res.append({**corpo, "ts": time.time()})
+    (DATA / "resultados.json").write_text(json.dumps(res[-50:], ensure_ascii=False))
+    return {"ok": True}
+
+
+@app.get("/api/resultados")
+def get_resultados():
+    try:
+        return json.loads((DATA / "resultados.json").read_text())
+    except Exception:
+        return []
+
+
+@app.post("/api/rostos/{nome}/cadastrar")
+def rosto_por_comando(nome: str):
+    """Enfileira o cadastro do rosto; o daemon tira as fotos e registra no CodeProject.AI."""
+    enfileira("cadastrar_rosto", nome)
+    return {"ok": True, "fila": len(fila()), "obs": "o daemon vai tirar 3 fotos e cadastrar; acompanhe os resultados"}
 
 
 app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")

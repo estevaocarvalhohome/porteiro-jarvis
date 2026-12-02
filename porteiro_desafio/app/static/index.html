@@ -100,11 +100,35 @@ async function carregarRostos(){
   el.innerHTML = (lista.length? lista.map(n=>`<span class="pill">${n} <a href="#" onclick="rmRosto('${n}');return false" style="color:#ffb3ae;text-decoration:none">✕</a></span>`).join('')
     : '<span class="muted">nenhum rosto na base</span>')
     + `<div class="acts" style="margin-top:10px">
-         <button onclick="cadRostoSnapshot('${Object.keys(dados)[0]||'Henrique'}')">📸 Cadastrar rosto (foto agora)</button>
-         <button onclick="testarRosto()">🎯 Testar reconhecimento (ao vivo)</button>
+         <button class="pri" onclick="cadRosto('${Object.keys(dados)[0]||'Henrique'}')">📸 Cadastrar rosto (foto agora)</button>
+         <button onclick="pedirTesteRosto()">🎯 Testar reconhecimento (ao vivo)</button>
        </div>
-       <p class="muted" style="margin-top:10px">O cadastro por snapshot usa a pessoa selecionada na sua lista (a primeira). Para cadastrar outra, renomeie a 1ª ou use o upload abaixo.</p>
-       <input type="file" accept="image/*" onchange="cadRostoUpload(event)">`;
+       <p class="muted" style="margin-top:10px">O cadastro tira <b>3 fotos na hora</b> pelo daemon e registra no CodeProject.AI (~10 s). O andamento aparece em <b>Resultados</b> aqui embaixo.</p>
+       <input type="file" accept="image/*" onchange="cadRostoUpload(event)">
+       <div id="res" style="margin-top:12px"></div>`;
+  carregarResultados();
+}
+
+async function carregarResultados(){
+  try{
+    const res = await api('resultados'); const el = $('#res'); if(!el) return;
+    el.innerHTML = '<label style="margin-top:0">Resultados (últimos)</label>' + ((res||[]).slice(-4).reverse().map(r=>{
+      const t = new Date((r.ts||0)*1000).toLocaleTimeString();
+      return `<div class="muted">• ${t} — <b>${r.tipo||''}</b> ${r.nome||''}: ${r.mensagem||JSON.stringify(r).slice(0,120)}</div>`;
+    }).join('') || '<span class="muted">nada ainda</span>');
+  }catch(e){}
+}
+
+async function cadRosto(nome){
+  const n = prompt('Cadastrar rosto para qual nome?', nome);
+  if(!n) return;
+  const r = await api('rostos/'+encodeURIComponent(n)+'/cadastrar', {method:'POST'});
+  toast('pedido enviado — tire as fotos daqui a 3 s'); setTimeout(carregarResultados, 8000);
+}
+
+async function pedirTesteRosto(){
+  await api('comandos', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({tipo:'testar', nome:''})});
+  toast('teste ao vivo pedido — veja em Resultados'); setTimeout(carregarResultados, 8000);
 }
 
 function campos(id){
