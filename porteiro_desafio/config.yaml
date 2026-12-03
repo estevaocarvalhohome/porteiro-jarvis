@@ -1,5 +1,5 @@
 name: "FaceID Jarvis"
-version: "0.2.0"
+version: "0.2.1"
 slug: "porteiro_desafio"
 description: >-
   Painel para cadastrar o desafio falado do porteiro (por pessoa): pergunta,

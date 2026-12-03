@@ -147,7 +147,7 @@ function cardHTML(nome){
         ${p?`<button class="dgr" onclick="removerPessoa(this)">🗑 Remover pessoa</button>`:''}
       </div>
       <label>…ou envie uma foto do celular</label>
-      <input type="file" accept="image/*" onchange="subirFoto(this)">
+      <input type="file" accept="image/*" multiple onchange="subirFoto(this)">
     </div>
   </div>`;
 }
@@ -291,14 +291,21 @@ async function removerRosto(el){
 }
 
 async function subirFoto(inp){
-  const f = inp.files[0]; if(!f) return;
+  const files = [...(inp.files||[])]; if(!files.length) return;
   const nome = nomeDe(inp);
-  const fd = new FormData(); fd.append('arquivo', f);
-  try{
-    const r = await api('rostos/'+encodeURIComponent(nome)+'/upload', {method:'POST', body:fd});
-    toast(r.success===false ? ('falhou: '+(r.error||'')) : ('foto cadastrada para '+nome));
-    carregar();
-  }catch(e){ toast('erro: '+e.message); }
+  let ok=0, falhas=0;
+  for(let i=0;i<files.length;i++){
+    const fd = new FormData(); fd.append('arquivo', files[i]);
+    if(files.length>1) toast(`enviando ${i+1}/${files.length}…`);
+    try{
+      const r = await api('rostos/'+encodeURIComponent(nome)+'/upload', {method:'POST', body:fd});
+      if(r && r.success===false) falhas++; else ok++;
+    }catch(e){ falhas++; }
+  }
+  toast(files.length>1 ? `${files.length} fotos de ${nome}: ${ok} cadastrada(s)` + (falhas? ` · ${falhas} sem rosto/erro`:'')
+                      : (ok? ('foto cadastrada para '+nome) : ('falhou: nenhuma foto cadastrada')));
+  inp.value = '';      // permite reescolher os mesmos arquivos
+  carregar();
 }
 
 async function testarAgora(){
