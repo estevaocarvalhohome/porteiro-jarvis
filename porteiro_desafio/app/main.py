@@ -21,6 +21,18 @@ from fastapi import Body, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+# Pillow: aceita foto de celular (PNG/JPG/WEBP/HEIC) em vez de só JPEG.
+# pillow-heif (opcional) habilita HEIC/HEIF do iPhone.
+try:
+    from PIL import Image
+    try:
+        import pillow_heif
+        pillow_heif.register_heif_opener()
+    except Exception:
+        pass
+except Exception:                                     # pragma: no cover
+    Image = None
+
 DATA = Path(os.environ.get("PORTEIRO_DATA", "/data"))
 DATA.mkdir(parents=True, exist_ok=True)
 PESSOAS_FILE = DATA / "pessoas.json"
@@ -149,13 +161,35 @@ def _pasta_fotos(nome: str) -> Path:
     return d
 
 
-def salva_foto(nome: str, img: bytes) -> Optional[str]:
-    """Guarda uma COPIA local da foto cadastrada (para o painel mostrar a galeria)."""
-    if not img or img[:3] != b"\xff\xd8\xff":
-        return None
+def _para_jpeg(img: bytes):
+    """Converte qualquer imagem que o Pillow entenda (JPG/PNG/WEBP/HEIC...) para JPEG.
+    -> (bytes|None, erro|None)"""
+    if not img:
+        return None, "arquivo vazio"
+    if img[:3] == b"\xff\xd8\xff":
+        return img, None
+    if Image is None:
+        return None, "Pillow ausente no add-on"
+    try:
+        im = Image.open(io.BytesIO(img))
+        im = im.convert("RGB")
+        im.thumbnail((1600, 1600))                    # fotos de celular vêm gigantes
+        out = io.BytesIO()
+        im.save(out, "JPEG", quality=88)
+        return out.getvalue(), None
+    except Exception as e:
+        return None, f"formato não suportado ({str(e)[:40]})"
+
+
+def salva_foto(nome: str, img: bytes):
+    """Guarda uma COPIA local (sempre JPEG) da foto cadastrada.
+    -> (nome_arquivo|None, erro|None)"""
+    jpg, erro = _para_jpeg(img)
+    if jpg is None:
+        return None, erro
     f = _pasta_fotos(nome) / f"{int(time.time() * 1000)}.jpg"
-    f.write_bytes(img)
-    return f.name
+    f.write_bytes(jpg)
+    return f.name, None
 
 
 def snapshot_camera() -> bytes:
@@ -237,17 +271,22 @@ def rosto_por_snapshot(nome: str):
 @app.post("/api/rostos/{nome}/upload")
 async def rosto_por_upload(nome: str, arquivo: UploadFile = File(...)):
     img = await arquivo.read()
-    salva_foto(nome, img)
-    return cp_register(img, nome)
+    fn, erro = salva_foto(nome, img)
+    res = cp_register(img, nome)
+    if isinstance(res, dict):
+        res["guardada"] = bool(fn)
+        if erro:
+            res["aviso"] = "foto NAO guardada na galeria: " + erro
+    return res
 
 
 @app.post("/api/rostos/{nome}/foto")
 async def rosto_salva_foto(nome: str, arquivo: UploadFile = File(...)):
     """Guarda a foto capturada (o daemon manda aqui as 3 fotos de cada cadastro)."""
     img = await arquivo.read()
-    fn = salva_foto(nome, img)
+    fn, erro = salva_foto(nome, img)
     if not fn:
-        raise HTTPException(400, "arquivo não é um JPEG válido")
+        raise HTTPException(400, erro or "imagem inválida")
     return {"ok": True, "arquivo": fn}
 
 
