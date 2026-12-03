@@ -26,6 +26,8 @@ DATA.mkdir(parents=True, exist_ok=True)
 PESSOAS_FILE = DATA / "pessoas.json"
 CACHE = DATA / "cache"
 CACHE.mkdir(parents=True, exist_ok=True)
+ROSTOS = DATA / "rostos"
+ROSTOS.mkdir(parents=True, exist_ok=True)
 STATIC = Path(__file__).parent / "static"
 
 DEFAULT = {
@@ -141,6 +143,21 @@ def cp_delete(nome: str) -> Dict[str, Any]:
         return {"success": False, "error": str(e)}
 
 
+def _pasta_fotos(nome: str) -> Path:
+    d = ROSTOS / slug(nome)
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def salva_foto(nome: str, img: bytes) -> Optional[str]:
+    """Guarda uma COPIA local da foto cadastrada (para o painel mostrar a galeria)."""
+    if not img or img[:3] != b"\xff\xd8\xff":
+        return None
+    f = _pasta_fotos(nome) / f"{int(time.time() * 1000)}.jpg"
+    f.write_bytes(img)
+    return f.name
+
+
 def snapshot_camera() -> bytes:
     """Foto AGORA do porteiro. Preferência: o daemon do Jarvis (não exige a senha aqui)."""
     o = opcoes()
@@ -213,13 +230,50 @@ def get_rostos():
 def rosto_por_snapshot(nome: str):
     """Tira a foto AGORA do porteiro e cadastra o rosto (o jeito fácil)."""
     img = snapshot_camera()
+    salva_foto(nome, img)
     return cp_register(img, nome)
 
 
 @app.post("/api/rostos/{nome}/upload")
 async def rosto_por_upload(nome: str, arquivo: UploadFile = File(...)):
     img = await arquivo.read()
+    salva_foto(nome, img)
     return cp_register(img, nome)
+
+
+@app.post("/api/rostos/{nome}/foto")
+async def rosto_salva_foto(nome: str, arquivo: UploadFile = File(...)):
+    """Guarda a foto capturada (o daemon manda aqui as 3 fotos de cada cadastro)."""
+    img = await arquivo.read()
+    fn = salva_foto(nome, img)
+    if not fn:
+        raise HTTPException(400, "arquivo não é um JPEG válido")
+    return {"ok": True, "arquivo": fn}
+
+
+@app.get("/api/rostos/{nome}/fotos")
+def rostos_fotos(nome: str):
+    """Lista as fotos guardadas desta pessoa (mais novas primeiro)."""
+    d = ROSTOS / slug(nome)
+    if not d.exists():
+        return {"nome": nome, "fotos": []}
+    return {"nome": nome, "fotos": sorted((p.name for p in d.glob("*.jpg")), reverse=True)}
+
+
+@app.get("/api/rostos/{nome}/fotos/{arquivo}")
+def rostos_foto_ver(nome: str, arquivo: str):
+    f = ROSTOS / slug(nome) / Path(arquivo).name           # .name evita path traversal
+    if not f.exists():
+        raise HTTPException(404, "foto não encontrada")
+    return FileResponse(f, media_type="image/jpeg")
+
+
+@app.delete("/api/rostos/{nome}/fotos/{arquivo}")
+def rostos_foto_apagar(nome: str, arquivo: str):
+    f = ROSTOS / slug(nome) / Path(arquivo).name
+    if f.exists():
+        f.unlink()
+    return {"ok": True}
 
 
 @app.delete("/api/rostos/{nome}")

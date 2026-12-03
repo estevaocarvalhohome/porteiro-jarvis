@@ -36,6 +36,10 @@
   .pes.aberto .corpo{display:block}
   .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
   .sub{margin-top:18px;padding-top:12px;border-top:1px dashed var(--line);font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim)}
+  .fotos{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 2px;align-items:center}
+  .foto{position:relative;width:84px;height:84px}
+  .foto img{width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid var(--line);display:block;background:#000}
+  .foto button{position:absolute;top:-7px;right:-7px;padding:0 6px;border-radius:999px;font-size:12px;line-height:18px;background:#2a1a1a;color:#ffb3ae}
   .toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#202634;border:1px solid var(--line);border-radius:10px;padding:10px 14px;opacity:0;transition:.25s;pointer-events:none;max-width:90%}
   .toast.on{opacity:1}
 </style>
@@ -134,8 +138,9 @@ function cardHTML(nome){
     <div class="corpo">
       ${campos}
 
-      <div class="sub">Fotos / rosto (CodeProject.AI)</div>
-      <div class="muted">${com?'Este rosto está cadastrado no reconhecedor.':'Nenhuma foto cadastrada para este nome.'}</div>
+      <div class="sub">Fotos guardadas deste rosto</div>
+      <div class="fotos" data-fotos="${esc(nome)}"><span class="muted">carregando…</span></div>
+      <div class="muted" style="margin-top:6px">${com?'Rosto cadastrado no reconhecedor (CodeProject.AI).':'Este nome ainda não tem rosto no reconhecedor.'}</div>
       <div class="acts">
         <button onclick="cadastrarRosto(this)">📸 Cadastrar rosto (foto agora)</button>
         ${com?`<button class="dgr" onclick="removerRosto(this)">🗑 Remover rosto</button>`:''}
@@ -155,6 +160,34 @@ function render(){
   $('#pessoas').innerHTML = nomes.map(cardHTML).join('') || '<p class="muted">nenhuma pessoa ainda — use “Adicionar pessoa”.</p>';
   $('#qtdRostos').textContent = rostos.length ? (rostos.length+' rosto(s) na base') : 'base vazia';
   renderResultados();
+  carregarFotos();
+}
+
+async function carregarFotos(){
+  const cards = [...document.querySelectorAll('.pes[data-nome]')];
+  await Promise.all(cards.map(async c => {
+    const nome = c.dataset.nome;
+    const box = c.querySelector('.fotos');
+    if(!box) return;
+    try{
+      const d = await api('rostos/'+encodeURIComponent(nome)+'/fotos');
+      const fs = d.fotos || [];
+      if(!fs.length){ box.innerHTML = '<span class="muted">Nenhuma foto guardada ainda — use “📸 Cadastrar rosto (foto agora)” ou envie uma foto abaixo.</span>'; return; }
+      box.innerHTML = fs.map(f =>
+        `<span class="foto"><img loading="lazy" src="${API}rostos/${encodeURIComponent(nome)}/fotos/${encodeURIComponent(f)}">`+
+        `<button title="apagar esta foto" onclick="apagarFoto(this,'${esc(f)}')">✕</button></span>`
+      ).join('') + `<span class="muted">${fs.length} foto(s)</span>`;
+    }catch(e){ box.innerHTML = '<span class="muted">não consegui carregar as fotos</span>'; }
+  }));
+}
+
+async function apagarFoto(el, f){
+  const nome = nomeDe(el);
+  if(!confirm('Apagar esta foto guardada de "'+nome+'"? (NÃO tira o rosto do reconhecedor)')) return;
+  try{
+    await api('rostos/'+encodeURIComponent(nome)+'/fotos/'+encodeURIComponent(f), {method:'DELETE'});
+    toast('foto apagada'); carregarFotos();
+  }catch(e){ toast('erro: '+e.message); }
 }
 
 async function carregar(){
