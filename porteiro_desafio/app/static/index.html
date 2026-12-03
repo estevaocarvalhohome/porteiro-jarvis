@@ -100,17 +100,10 @@ function vozSelect(cls, val){
 function temRosto(nome){ return rostos.some(r => String(r).toLowerCase() === String(nome).toLowerCase()); }
 
 function cardHTML(nome){
-  const p = dados[nome] || {};
+  const p = dados[nome] || null;
   const com = temRosto(nome);
-  return `<div class="pes" data-nome="${esc(nome)}">
-    <div class="cab" onclick="abre(this)">
-      <span class="chev">▸</span><b>${esc(nome)}</b>
-      <span class="tags">
-        <span class="tag">${esc(p.pergunta?.voz||'sem voz')}</span>
-        <span class="tag ${com?'ok':'off'}">${com?'rosto ✓':'sem rosto'}</span>
-      </span>
-    </div>
-    <div class="corpo">
+  const tagVoz = p ? `<span class="tag">${esc(p.pergunta?.voz||'sem voz')}</span>` : `<span class="tag off">sem desafio</span>`;
+  const campos = p ? `
       <label>Pergunta — texto</label>
       <input class="f-pt" value="${esc(p.pergunta?.texto||'')}">
       <div class="row">
@@ -123,18 +116,30 @@ function cardHTML(nome){
       <input class="f-st" value="${esc(p.sucesso?.texto||'')}">
       <label>Frase quando acerta — voz</label>
       ${vozSelect('f-sv', p.sucesso?.voz||'Kore')}
-
-      <div class="sub">Fotos / rosto (CodeProject.AI)</div>
-      <div class="muted">${com?'Este rosto está cadastrado no reconhecedor.':'Nenhuma foto cadastrada para este nome.'}</div>
       <div class="acts">
         <button class="pri" onclick="salvar(this)">Salvar frases</button>
         <button onclick="ouvir(this,'pt')">🔊 Ouvir pergunta</button>
         <button onclick="ouvir(this,'st')">🔊 Ouvir sucesso</button>
-      </div>
+      </div>`
+    : `<p class="muted">Esta pessoa está no <b>reconhecedor</b>, mas ainda <b>sem desafio</b> (pergunta e respostas). Crie para o porteiro interrogá-la.</p>
+       <div class="acts"><button class="pri" onclick="criarComNome(this)">✏️ Criar desafio para ${esc(nome)}</button></div>`;
+  return `<div class="pes" data-nome="${esc(nome)}">
+    <div class="cab" onclick="abre(this)">
+      <span class="chev">▸</span><b>${esc(nome)}</b>
+      <span class="tags">
+        ${tagVoz}
+        <span class="tag ${com?'ok':'off'}">${com?'rosto ✓':'sem rosto'}</span>
+      </span>
+    </div>
+    <div class="corpo">
+      ${campos}
+
+      <div class="sub">Fotos / rosto (CodeProject.AI)</div>
+      <div class="muted">${com?'Este rosto está cadastrado no reconhecedor.':'Nenhuma foto cadastrada para este nome.'}</div>
       <div class="acts">
         <button onclick="cadastrarRosto(this)">📸 Cadastrar rosto (foto agora)</button>
         ${com?`<button class="dgr" onclick="removerRosto(this)">🗑 Remover rosto</button>`:''}
-        <button class="dgr" onclick="removerPessoa(this)">🗑 Remover pessoa</button>
+        ${p?`<button class="dgr" onclick="removerPessoa(this)">🗑 Remover pessoa</button>`:''}
       </div>
       <label>…ou envie uma foto do celular</label>
       <input type="file" accept="image/*" onchange="subirFoto(this)">
@@ -143,8 +148,10 @@ function cardHTML(nome){
 }
 
 function render(){
-  const nomes = Object.keys(dados);
-  $('#cont').textContent = nomes.length + (nomes.length===1?' pessoa':' pessoas');
+  const cfg = Object.keys(dados);
+  const orfaos = rostos.filter(r => !cfg.some(k => String(k).toLowerCase() === String(r).toLowerCase()));
+  const nomes = [...cfg, ...orfaos];
+  $('#cont').textContent = cfg.length + (cfg.length===1?' pessoa':' pessoas') + (orfaos.length ? (' · '+orfaos.length+' rosto(s) sem desafio') : '');
   $('#pessoas').innerHTML = nomes.map(cardHTML).join('') || '<p class="muted">nenhuma pessoa ainda — use “Adicionar pessoa”.</p>';
   $('#qtdRostos').textContent = rostos.length ? (rostos.length+' rosto(s) na base') : 'base vazia';
   renderResultados();
@@ -182,17 +189,23 @@ async function removerPessoa(el){
   toast('removida'); carregar();
 }
 
+async function criaPessoa(n){
+  await api('pessoas/'+encodeURIComponent(n), {method:'PUT', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({pergunta:{texto:'',voz:'Charon'},respostas:[],limiar:0.6,sucesso:{texto:'',voz:'Kore'}})});
+  toast('desafio criado para '+n+' — preencha as frases');
+  await carregar();
+  const pes = [...document.querySelectorAll('.pes')].find(x=>x.dataset.nome===n);
+  if(pes) pes.classList.add('aberto');
+}
+
+async function criarComNome(el){ await criaPessoa(nomeDe(el)); }
+
 async function criar(){
   const n = ($('#nova').value||'').trim();
   if(!n) return toast('informe o nome');
   if(dados[n]) return toast('essa pessoa já existe');
-  await api('pessoas/'+encodeURIComponent(n), {method:'PUT', headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({pergunta:{texto:'',voz:'Charon'},respostas:[],limiar:0.6,sucesso:{texto:'',voz:'Kore'}})});
   $('#nova').value='';
-  toast('criada — preencha as frases e cadastre uma foto');
-  await carregar();
-  const pes = [...document.querySelectorAll('.pes')].find(x=>x.dataset.nome===n);
-  if(pes) pes.classList.add('aberto');
+  await criaPessoa(n);
 }
 
 async function ouvir(el, qual){
