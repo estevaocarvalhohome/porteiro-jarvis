@@ -213,12 +213,17 @@ async function ouvir(el, qual){
   const texto = (qual==='pt' ? c.querySelector('.f-pt') : c.querySelector('.f-st')).value.trim();
   const voz   = (qual==='pt' ? c.querySelector('.f-pv') : c.querySelector('.f-sv')).value;
   if(!texto) return toast('texto vazio');
-  // 1) tentativa: pede ao add-on (usa o token do Supervisor, se existir)
+  // O Safari/iOS só libera áudio se o play() nascer DENTRO do toque.
+  // Criamos o elemento e damos play() já, antes de qualquer espera.
+  const a = new Audio();
+  try { await a.play(); } catch(e){}
+  const toca = async (src)=>{ a.src = src; try{ await a.play(); }catch(e){ toast('o navegador bloqueou o áudio — toque no botão de novo'); } };
+  // 1) pede ao add-on (usa o token do Supervisor, se existir)
   try{
     const r = await fetch(API+'previa', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({texto, voz})});
-    if(r.ok){ new Audio(URL.createObjectURL(await r.blob())).play(); return; }
+    if(r.ok){ await toca(URL.createObjectURL(await r.blob())); return; }
   }catch(e){}
-  // 2) plano B: fala direto com o TTS do Home Assistant pelo navegador (mesma origem, sessão logada)
+  // 2) fala direto com o TTS do Home Assistant (mesma origem, sessão logada)
   try{
     const t = JSON.parse(localStorage.getItem('hassTokens')||'{}');
     let eng = 'tts.google_ai_tts';
@@ -228,7 +233,7 @@ async function ouvir(el, qual){
       body:JSON.stringify({engine_id:eng, message:texto, language:'pt-BR', options:{voice:voz}})});
     if(!r.ok) throw new Error('HA '+r.status);
     const j = await r.json();
-    new Audio(j.url).play();
+    await toca(j.url);
   }catch(e){ toast('não consegui gerar o áudio: '+e.message); }
 }
 
