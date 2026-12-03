@@ -274,6 +274,16 @@ def enfileira(tipo: str, nome: str = "") -> None:
     (DATA / "comandos.json").write_text(json.dumps(f, ensure_ascii=False))
 
 
+@app.post("/api/comandos")
+def add_comando(corpo: Dict[str, Any] = Body(default={})):
+    """Enfileira um comando solto para o daemon (ex.: {'tipo':'testar'})."""
+    tipo = (corpo.get("tipo") or "").strip()
+    if not tipo:
+        raise HTTPException(400, "informe o tipo (ex.: testar, cadastrar_rosto, teste)")
+    enfileira(tipo, corpo.get("nome") or "")
+    return {"ok": True, "fila": len(fila())}
+
+
 @app.get("/api/comandos")
 def get_comandos():
     return fila()

@@ -1,5 +1,5 @@
 name: "Porteiro — Desafio Falado"
-version: "0.1.0"
+version: "0.1.1"
 slug: "porteiro_desafio"
 description: >-
   Painel para cadastrar o desafio falado do porteiro (por pessoa): pergunta,
