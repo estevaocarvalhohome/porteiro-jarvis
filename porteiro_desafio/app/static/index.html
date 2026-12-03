@@ -5,27 +5,38 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FaceID Jarvis</title>
 <style>
-  :root{--bg:#0f1115;--card:#171a21;--line:#2a2f3a;--txt:#e8eaed;--dim:#9aa4b2;--acc:#4f8cff;--ok:#2ecc71;--bad:#ff5f56}
+  :root{--bg:#0f1115;--card:#171a21;--card2:#1d2129;--line:#2a2f3a;--txt:#e8eaed;--dim:#9aa4b2;--acc:#4f8cff}
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-  header{padding:18px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+  header{padding:16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;position:sticky;top:0;background:var(--bg);z-index:5}
   header h1{font-size:17px;margin:0;font-weight:650}
-  main{padding:16px;max-width:900px;margin:0 auto}
-  h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin:26px 0 10px}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px}
+  main{padding:14px;max-width:820px;margin:0 auto 40px}
+  h2{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--dim);margin:24px 0 10px}
+  .muted{color:var(--dim);font-size:13px}
   label{display:block;font-size:12px;color:var(--dim);margin:10px 0 4px}
   input,textarea,select{width:100%;background:#0e1116;border:1px solid var(--line);color:var(--txt);border-radius:9px;padding:9px 10px;font:inherit}
-  textarea{min-height:64px;resize:vertical}
-  .row{display:flex;gap:10px;flex-wrap:wrap}
-  .row>*{flex:1;min-width:150px}
+  textarea{min-height:60px;resize:vertical}
+  .row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1;min-width:140px}
   button{background:#222834;color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:9px 12px;font:inherit;cursor:pointer}
   button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
   button.dgr{color:#ffb3ae}
   button:active{transform:translateY(1px)}
-  .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
-  .pill{display:inline-block;background:#202634;border:1px solid var(--line);border-radius:999px;padding:4px 10px;margin:0 6px 6px 0;font-size:13px}
-  .muted{color:var(--dim);font-size:13px}
-  .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#202634;border:1px solid var(--line);border-radius:10px;padding:10px 14px;opacity:0;transition:.25s;pointer-events:none}
+
+  .pes{background:var(--card);border:1px solid var(--line);border-radius:14px;margin-bottom:10px;overflow:hidden}
+  .cab{display:flex;align-items:center;gap:10px;padding:13px 14px;cursor:pointer;user-select:none}
+  .cab:hover{background:var(--card2)}
+  .chev{color:var(--dim);transition:transform .18s;display:inline-block;width:14px}
+  .pes.aberto .chev{transform:rotate(90deg)}
+  .cab b{font-size:15.5px}
+  .tags{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+  .tag{font-size:11.5px;padding:3px 8px;border-radius:999px;border:1px solid var(--line);color:var(--dim);white-space:nowrap}
+  .tag.ok{color:#b7f5c9;border-color:#2c5e3c;background:#12241a}
+  .tag.off{color:#f0c2be;border-color:#5e2c2c;background:#241212}
+  .corpo{display:none;padding:4px 14px 16px;border-top:1px solid var(--line)}
+  .pes.aberto .corpo{display:block}
+  .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .sub{margin-top:18px;padding-top:12px;border-top:1px dashed var(--line);font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim)}
+  .toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#202634;border:1px solid var(--line);border-radius:10px;padding:10px 14px;opacity:0;transition:.25s;pointer-events:none;max-width:90%}
   .toast.on{opacity:1}
 </style>
 </head>
@@ -33,21 +44,37 @@
 <header>
   <span style="font-size:20px">🚪</span>
   <h1>FaceID Jarvis</h1>
+  <span class="muted" id="cont" style="margin-left:auto"></span>
 </header>
 <main>
-  <p class="muted">Fonte única do cadastro. O daemon lê <b>GET /api/pessoas</b> a cada desafio. Vozes são as do TTS do Home Assistant (ex.: Charon, Kore).</p>
+  <p class="muted">Uma linha por pessoa — toque para expandir e editar frases, vozes e fotos. O daemon lê esta configuração a cada desafio.</p>
 
   <h2>Pessoas</h2>
-  <div id="pessoas"></div>
-  <button class="pri" onclick="addPessoa()">+ Adicionar pessoa</button>
+  <div id="pessoas"><span class="muted">carregando…</span></div>
 
-  <h2>Rostos cadastrados no CodeProject.AI</h2>
-  <div class="card" id="rostos"><span class="muted">carregando…</span></div>
+  <div class="pes" id="novoCard">
+    <div class="cab" onclick="abre(this)">
+      <span class="chev">▸</span><b>➕ Adicionar pessoa</b>
+    </div>
+    <div class="corpo">
+      <label>Nome (exatamente como o reconhecimento devolve)</label>
+      <input id="nova" placeholder="Ex.: Henrique">
+      <div class="acts"><button class="pri" onclick="criar()">Criar pessoa</button></div>
+    </div>
+  </div>
 
-  <h2>Teste</h2>
-  <div class="card">
-    <p class="muted">Dispara o desafio agora, no daemon. Com o automático pausado, é o modo de testar.</p>
-    <div class="acts"><button class="pri" onclick="dispararTeste()">▶ Disparar teste no daemon</button></div>
+  <h2>Reconhecimento</h2>
+  <div class="pes">
+    <div class="cab" onclick="abre(this)">
+      <span class="chev">▸</span><b>Testar agora</b>
+      <span class="tags"><span class="tag" id="qtdRostos">—</span></span>
+    </div>
+    <div class="corpo">
+      <p class="muted">Olha a câmera do porteiro neste instante e diz quem o reconhecedor vê.</p>
+      <div class="acts"><button class="pri" onclick="testarAgora()">🎯 Testar reconhecimento ao vivo</button></div>
+      <div class="sub">Últimos resultados</div>
+      <div id="res" class="muted">nada ainda</div>
+    </div>
   </div>
 </main>
 <div class="toast" id="toast"></div>
@@ -55,155 +82,187 @@
 <script>
 const API = location.pathname.replace(/\/+$/,'') + '/api/';
 const VOZES = ['Charon','Kore','Alnilam','Orus','Gacrux','Sulafat','Sadaltager','Rasalgethi','Schedar','Leda','Aoede','Callirrhoe','Zephyr'];
-let dados = {};
+let dados = {}, rostos = [];
 
-const $ = s => document.querySelector(s);
-const api = async (p, o={}) => { const r = await fetch(API+p, o); if(!r.ok) throw new Error(await r.text()); return r.headers.get('content-type')?.includes('json') ? r.json() : r; };
-const toast = m => { const t=$('#toast'); t.textContent=m; t.classList.add('on'); setTimeout(()=>t.classList.remove('on'),1800); };
+const $  = s => document.querySelector(s);
+const api = async (p,o={}) => { const r = await fetch(API+p,o); if(!r.ok) throw new Error(await r.text()); const ct=r.headers.get('content-type')||''; return ct.includes('json') ? r.json() : r; };
+const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const toast = m => { const t=$('#toast'); t.textContent=m; t.classList.add('on'); setTimeout(()=>t.classList.remove('on'),2400); };
+const card = el => el.closest('.pes');
+const nomeDe = el => card(el).dataset.nome;
+function abre(cab){ cab.parentElement.classList.toggle('aberto'); }
 
-function vozSelect(id, val){
+function vozSelect(cls, val){
   const opts = VOZES.map(v=>`<option ${v===val?'selected':''}>${v}</option>`).join('');
-  return `<select id="${id}">${opts}${VOZES.includes(val)?'':`<option selected>${val||''}</option>`}</select>`;
+  return `<select class="${cls}">${opts}${VOZES.includes(val)?'':`<option selected>${esc(val)}</option>`}</select>`;
+}
+
+function temRosto(nome){ return rostos.some(r => String(r).toLowerCase() === String(nome).toLowerCase()); }
+
+function cardHTML(nome){
+  const p = dados[nome] || {};
+  const com = temRosto(nome);
+  return `<div class="pes" data-nome="${esc(nome)}">
+    <div class="cab" onclick="abre(this)">
+      <span class="chev">▸</span><b>${esc(nome)}</b>
+      <span class="tags">
+        <span class="tag">${esc(p.pergunta?.voz||'sem voz')}</span>
+        <span class="tag ${com?'ok':'off'}">${com?'rosto ✓':'sem rosto'}</span>
+      </span>
+    </div>
+    <div class="corpo">
+      <label>Pergunta — texto</label>
+      <input class="f-pt" value="${esc(p.pergunta?.texto||'')}">
+      <div class="row">
+        <div><label>Pergunta — voz</label>${vozSelect('f-pv', p.pergunta?.voz||'Charon')}</div>
+        <div><label>Limiar de acerto (0–1)</label><input class="f-lim" type="number" step="0.05" min="0" max="1" value="${p.limiar ?? 0.6}"></div>
+      </div>
+      <label>Respostas aceitas (uma por linha)</label>
+      <textarea class="f-rs">${esc((p.respostas||[]).join('\n'))}</textarea>
+      <label>Frase quando acerta — texto</label>
+      <input class="f-st" value="${esc(p.sucesso?.texto||'')}">
+      <label>Frase quando acerta — voz</label>
+      ${vozSelect('f-sv', p.sucesso?.voz||'Kore')}
+
+      <div class="sub">Fotos / rosto (CodeProject.AI)</div>
+      <div class="muted">${com?'Este rosto está cadastrado no reconhecedor.':'Nenhuma foto cadastrada para este nome.'}</div>
+      <div class="acts">
+        <button class="pri" onclick="salvar(this)">Salvar frases</button>
+        <button onclick="ouvir(this,'pt')">🔊 Ouvir pergunta</button>
+        <button onclick="ouvir(this,'st')">🔊 Ouvir sucesso</button>
+      </div>
+      <div class="acts">
+        <button onclick="cadastrarRosto(this)">📸 Cadastrar rosto (foto agora)</button>
+        ${com?`<button class="dgr" onclick="removerRosto(this)">🗑 Remover rosto</button>`:''}
+        <button class="dgr" onclick="removerPessoa(this)">🗑 Remover pessoa</button>
+      </div>
+      <label>…ou envie uma foto do celular</label>
+      <input type="file" accept="image/*" onchange="subirFoto(this)">
+    </div>
+  </div>`;
 }
 
 function render(){
-  $('#pessoas').innerHTML = Object.keys(dados).map(nome=>{
-    const p = dados[nome];
-    const id = nome.replace(/\W/g,'_');
-    return `<div class="card">
-      <label>Pessoa (nome exatamente como o reconhecimento devolve)</label>
-      <input id="nome_${id}" value="${nome}">
-      <label>Pergunta — texto</label>
-      <input id="pt_${id}" value="${(p.pergunta?.texto||'').replace(/"/g,'&quot;')}">
-      <div class="row"><div><label>Pergunta — voz</label>${vozSelect('pv_'+id, p.pergunta?.voz||'')}</div>
-        <div><label>Limiar (0–1)</label><input id="lim_${id}" type="number" step="0.05" min="0" max="1" value="${p.limiar??0.6}"></div></div>
-      <label>Respostas aceitas (uma por linha)</label>
-      <textarea id="rs_${id}">${(p.respostas||[]).join('\n')}</textarea>
-      <label>Frase de sucesso — texto</label>
-      <input id="st_${id}" value="${(p.sucesso?.texto||'').replace(/"/g,'&quot;')}">
-      <label>Frase de sucesso — voz</label>
-      ${vozSelect('sv_'+id, p.sucesso?.voz||'')}
-      <div class="acts">
-        <button class="pri" onclick="salvar('${id}')">Salvar</button>
-        <button onclick="previa('pt_${id}','pv_${id}')">🔊 Ouvir pergunta</button>
-        <button onclick="previa('st_${id}','sv_${id}')">🔊 Ouvir sucesso</button>
-        <button class="dgr" onclick="remover('${id}')">Remover</button>
-      </div></div>`;
-  }).join('') || '<p class="muted">nenhuma pessoa cadastrada</p>';
+  const nomes = Object.keys(dados);
+  $('#cont').textContent = nomes.length + (nomes.length===1?' pessoa':' pessoas');
+  $('#pessoas').innerHTML = nomes.map(cardHTML).join('') || '<p class="muted">nenhuma pessoa ainda — use “Adicionar pessoa”.</p>';
+  $('#qtdRostos').textContent = rostos.length ? (rostos.length+' rosto(s) na base') : 'base vazia';
+  renderResultados();
 }
 
-async function carregar(){ dados = await api('pessoas'); render(); carregarRostos(); }
-
-async function carregarRostos(){
-  const r = await api('rostos'); const el = $('#rostos');
-  const lista = r.rostos||[];
-  el.innerHTML = (lista.length? lista.map(n=>`<span class="pill">${n} <a href="#" onclick="rmRosto('${n}');return false" style="color:#ffb3ae;text-decoration:none">✕</a></span>`).join('')
-    : '<span class="muted">nenhum rosto na base</span>')
-    + `<div class="acts" style="margin-top:10px">
-         <button class="pri" onclick="cadRosto('${Object.keys(dados)[0]||'Henrique'}')">📸 Cadastrar rosto (foto agora)</button>
-         <button onclick="pedirTesteRosto()">🎯 Testar reconhecimento (ao vivo)</button>
-       </div>
-       <p class="muted" style="margin-top:10px">O cadastro tira <b>3 fotos na hora</b> pelo daemon e registra no CodeProject.AI (~10 s). O andamento aparece em <b>Resultados</b> aqui embaixo.</p>
-       <input type="file" accept="image/*" onchange="cadRostoUpload(event)">
-       <div id="res" style="margin-top:12px"></div>`;
-  carregarResultados();
+async function carregar(){
+  dados = await api('pessoas');
+  try { rostos = (await api('rostos')).rostos || []; } catch(e){ rostos = []; }
+  render();
 }
 
-async function carregarResultados(){
-  try{
-    const res = await api('resultados'); const el = $('#res'); if(!el) return;
-    el.innerHTML = '<label style="margin-top:0">Resultados (últimos)</label>' + ((res||[]).slice(-4).reverse().map(r=>{
-      const t = new Date((r.ts||0)*1000).toLocaleTimeString();
-      return `<div class="muted">• ${t} — <b>${r.tipo||''}</b> ${r.nome||''}: ${r.mensagem||JSON.stringify(r).slice(0,120)}</div>`;
-    }).join('') || '<span class="muted">nada ainda</span>');
-  }catch(e){}
-}
-
-async function cadRosto(nome){
-  const n = prompt('Cadastrar rosto para qual nome?', nome);
-  if(!n) return;
-  const r = await api('rostos/'+encodeURIComponent(n)+'/cadastrar', {method:'POST'});
-  toast('pedido enviado — tire as fotos daqui a 3 s'); setTimeout(carregarResultados, 8000);
-}
-
-async function pedirTesteRosto(){
-  await api('comandos', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({tipo:'testar', nome:''})});
-  toast('teste ao vivo pedido — veja em Resultados'); setTimeout(carregarResultados, 8000);
-}
-
-function campos(id){
+function campos(el){
+  const c = card(el);
   return {
-    pergunta:{ texto:$('#pt_'+id).value.trim(), voz:$('#pv_'+id).value },
-    respostas:$('#rs_'+id).value.split('\n').map(s=>s.trim()).filter(Boolean),
-    limiar:parseFloat($('#lim_'+id).value)||0.6,
-    sucesso:{ texto:$('#st_'+id).value.trim(), voz:$('#sv_'+id).value },
+    pergunta:{ texto:c.querySelector('.f-pt').value.trim(), voz:c.querySelector('.f-pv').value },
+    respostas:c.querySelector('.f-rs').value.split('\n').map(s=>s.trim()).filter(Boolean),
+    limiar:parseFloat(c.querySelector('.f-lim').value)||0.6,
+    sucesso:{ texto:c.querySelector('.f-st').value.trim(), voz:c.querySelector('.f-sv').value }
   };
 }
 
-async function salvar(id){
-  const nome = $('#nome_'+id).value.trim();
-  if(!nome) return toast('informe o nome');
-  await api('pessoas/'+encodeURIComponent(nome), {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(campos(id))});
-  toast('salvo'); carregar();
+async function salvar(el){
+  const nome = nomeDe(el), c = campos(el);
+  if(!c.pergunta.texto) return toast('informe a pergunta');
+  if(!c.respostas.length) return toast('informe ao menos uma resposta aceita');
+  await api('pessoas/'+encodeURIComponent(nome), {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(c)});
+  toast('salvo para '+nome);
+  carregar();
 }
 
-async function remover(id){
-  const nome = $('#nome_'+id).value.trim();
-  if(!confirm('Remover '+nome+'?')) return;
+async function removerPessoa(el){
+  const nome = nomeDe(el);
+  if(!confirm('Remover a pessoa "'+nome+'"? (as frases saem; o rosto no reconhecedor é separado)')) return;
   await api('pessoas/'+encodeURIComponent(nome), {method:'DELETE'});
   toast('removida'); carregar();
 }
 
-function addPessoa(){
-  const nome = prompt('Nome da pessoa (como o reconhecimento devolve):');
-  if(!nome) return;
-  dados[nome] = {pergunta:{texto:'',voz:'Charon'}, respostas:[], limiar:0.6, sucesso:{texto:'',voz:'Kore'}};
-  render();
+async function criar(){
+  const n = ($('#nova').value||'').trim();
+  if(!n) return toast('informe o nome');
+  if(dados[n]) return toast('essa pessoa já existe');
+  await api('pessoas/'+encodeURIComponent(n), {method:'PUT', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({pergunta:{texto:'',voz:'Charon'},respostas:[],limiar:0.6,sucesso:{texto:'',voz:'Kore'}})});
+  $('#nova').value='';
+  toast('criada — preencha as frases e cadastre uma foto');
+  await carregar();
+  const pes = [...document.querySelectorAll('.pes')].find(x=>x.dataset.nome===n);
+  if(pes) pes.classList.add('aberto');
 }
 
-async function previa(idTxt, idVoz){
-  const texto = $('#'+idTxt).value.trim();
+async function ouvir(el, qual){
+  const c = card(el);
+  const texto = (qual==='pt' ? c.querySelector('.f-pt') : c.querySelector('.f-st')).value.trim();
+  const voz   = (qual==='pt' ? c.querySelector('.f-pv') : c.querySelector('.f-sv')).value;
   if(!texto) return toast('texto vazio');
+  // 1) tentativa: pede ao add-on (usa o token do Supervisor, se existir)
   try{
-    const r = await fetch(API+'previa', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({texto, voz:$('#'+idVoz).value})});
-    if(!r.ok) throw new Error(await r.text());
-    const b = await r.blob(); new Audio(URL.createObjectURL(b)).play();
-  }catch(e){ toast('falha na prévia: '+e.message); }
+    const r = await fetch(API+'previa', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({texto, voz})});
+    if(r.ok){ new Audio(URL.createObjectURL(await r.blob())).play(); return; }
+  }catch(e){}
+  // 2) plano B: fala direto com o TTS do Home Assistant pelo navegador (mesma origem, sessão logada)
+  try{
+    const t = JSON.parse(localStorage.getItem('hassTokens')||'{}');
+    let eng = 'tts.google_ai_tts';
+    try { eng = (await api('opcoes')).tts_engine || eng; } catch(e){}
+    const r = await fetch('/api/tts_get_url', {method:'POST',
+      headers:{'Authorization':'Bearer '+t.access_token, 'Content-Type':'application/json'},
+      body:JSON.stringify({engine_id:eng, message:texto, language:'pt-BR', options:{voice:voz}})});
+    if(!r.ok) throw new Error('HA '+r.status);
+    const j = await r.json();
+    new Audio(j.url).play();
+  }catch(e){ toast('não consegui gerar o áudio: '+e.message); }
 }
 
-async function cadRostoSnapshot(nome){
-  const n = prompt('Cadastrar rosto para qual nome?', nome);
-  if(!n) return;
-  try{ const r = await api('rostos/'+encodeURIComponent(n)+'/snapshot', {method:'POST'});
-    toast(r.success===false ? ('falhou: '+(r.error||'')) : ('rosto de '+n+' cadastrado')); carregarRostos();
-  }catch(e){ toast('erro: '+e.message); }
+async function cadastrarRosto(el){
+  const nome = nomeDe(el);
+  if(!confirm('Cadastrar o rosto de "'+nome+'"?\n\nO daemon tira 3 fotos AGORA — posicione-se na frente do porteiro.')) return;
+  await api('rostos/'+encodeURIComponent(nome)+'/cadastrar', {method:'POST'});
+  toast('pedido enviado — vá para a frente do porteiro');
+  setTimeout(carregar, 12000);
 }
 
-async function cadRostoUpload(ev){
-  const f = ev.target.files[0]; if(!f) return;
-  const n = prompt('Cadastrar esta imagem para qual nome?', Object.keys(dados)[0]||'Henrique');
-  if(!n) return;
+async function removerRosto(el){
+  const nome = nomeDe(el);
+  if(!confirm('Tirar o rosto "'+nome+'" do reconhecedor?')) return;
+  await api('rostos/'+encodeURIComponent(nome), {method:'DELETE'});
+  toast('rosto removido'); carregar();
+}
+
+async function subirFoto(inp){
+  const f = inp.files[0]; if(!f) return;
+  const nome = nomeDe(inp);
   const fd = new FormData(); fd.append('arquivo', f);
-  const r = await api('rostos/'+encodeURIComponent(n)+'/upload', {method:'POST', body:fd});
-  toast(r.success===false ? ('falhou: '+(r.error||'')) : ('rosto de '+n+' cadastrado')); carregarRostos();
-}
-
-async function rmRosto(n){
-  if(!confirm('Remover o rosto "'+n+'" da base?')) return;
-  await api('rostos/'+encodeURIComponent(n), {method:'DELETE'}); toast('removido'); carregarRostos();
-}
-
-async function testarRosto(){
-  try{ const r = await api('rostos/teste/testar', {method:'POST'});
-    const p = (r.predictions||[]).map(x=>`${x.userid} ${(x.confidence*100).toFixed(0)}%`).join(', ') || 'nenhum rosto';
-    toast('agora: '+p);
+  try{
+    const r = await api('rostos/'+encodeURIComponent(nome)+'/upload', {method:'POST', body:fd});
+    toast(r.success===false ? ('falhou: '+(r.error||'')) : ('foto cadastrada para '+nome));
+    carregar();
   }catch(e){ toast('erro: '+e.message); }
 }
 
-async function dispararTeste(){
-  try{ await api('teste', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({})}); toast('teste disparado'); }
-  catch(e){ toast('falhou: '+e.message); }
+async function testarAgora(){
+  await api('comandos', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({tipo:'testar'})});
+  toast('testando… olhe para o porteiro');
+  setTimeout(carregar, 12000);
 }
+
+async function renderResultados(){
+  try{
+    const res = (await api('resultados')) || [];
+    const el = $('#res'); if(!el) return;
+    if(!res.length){ el.textContent = 'nada ainda'; return; }
+    el.innerHTML = res.slice(-5).reverse().map(r=>{
+      const h = new Date((r.ts||0)*1000).toLocaleTimeString('pt-BR');
+      return `<div>• ${h} — <b>${esc(r.tipo||'')}</b> ${esc(r.nome||'')}: ${esc(r.mensagem||'')}</div>`;
+    }).join('');
+  }catch(e){}
+}
+function carregarResultados(){ renderResultados(); }
 
 carregar();
 </script>
