@@ -1,7 +1,7 @@
-# Porteiro Jarvis
+# FaceID Jarvis
 
-Repositório do add-on **Porteiro — Desafio Falado**: um painel dentro do Home
-Assistant para cadastrar o desafio falado do porteiro Hikvision.
+Repositório do app do **FaceID Jarvis**: um painel dentro do Home Assistant
+para cadastrar o desafio falado (reconhecimento facial) do porteiro Hikvision.
 
 ## O que é
 
