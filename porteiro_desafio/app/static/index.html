@@ -208,22 +208,27 @@ async function criar(){
   await criaPessoa(n);
 }
 
+// --- áudio: o Chrome (Android) e o Safari só liberam som se o play() nascer no toque.
+// Tocamos um trecho MUDO dentro do toque para destravar o player e reaproveitamos o mesmo.
+const SIL = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQAAAAA=';
+let _audio = null;
+function destrava(){
+  if(!_audio) _audio = new Audio(SIL);
+  try { _audio.src = SIL; _audio.play().catch(()=>{}); } catch(e){}
+  return _audio;
+}
+
 async function ouvir(el, qual){
   const c = card(el);
   const texto = (qual==='pt' ? c.querySelector('.f-pt') : c.querySelector('.f-st')).value.trim();
   const voz   = (qual==='pt' ? c.querySelector('.f-pv') : c.querySelector('.f-sv')).value;
   if(!texto) return toast('texto vazio');
-  // O Safari/iOS só libera áudio se o play() nascer DENTRO do toque.
-  // Criamos o elemento e damos play() já, antes de qualquer espera.
-  const a = new Audio();
-  try { await a.play(); } catch(e){}
+  const a = destrava();                       // síncrono, dentro do toque
   const toca = async (src)=>{ a.src = src; try{ await a.play(); }catch(e){ toast('o navegador bloqueou o áudio — toque no botão de novo'); } };
-  // 1) pede ao add-on (usa o token do Supervisor, se existir)
   try{
     const r = await fetch(API+'previa', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({texto, voz})});
     if(r.ok){ await toca(URL.createObjectURL(await r.blob())); return; }
   }catch(e){}
-  // 2) fala direto com o TTS do Home Assistant (mesma origem, sessão logada)
   try{
     const t = JSON.parse(localStorage.getItem('hassTokens')||'{}');
     let eng = 'tts.google_ai_tts';
