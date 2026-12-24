@@ -85,7 +85,10 @@
 
 <script>
 const API = location.pathname.replace(/\/+$/,'') + '/api/';
-const VOZES = ['Charon','Kore','Alnilam','Orus','Gacrux','Sulafat','Sadaltager','Rasalgethi','Schedar','Leda','Aoede','Callirrhoe','Zephyr'];
+const VOZES = ['Brian','Charon','Kore','Alnilam','Orus','Gacrux','Sulafat','Sadaltager','Rasalgethi','Schedar','Leda','Aoede','Callirrhoe','Zephyr'];
+// 'Brian' nao e Gemini: toca pela nuvem do HA (tts.home_assistant_cloud / Azure).
+const VOZ_NUVEM = 'Brian', VOZ_NUVEM_REAL = 'en-US-BrianMultilingualNeural';
+const ROTULO = {Brian:'Brian (nuvem HA)'};
 let dados = {}, rostos = [];
 
 const $  = s => document.querySelector(s);
@@ -97,7 +100,7 @@ const nomeDe = el => card(el).dataset.nome;
 function abre(cab){ cab.parentElement.classList.toggle('aberto'); }
 
 function vozSelect(cls, val){
-  const opts = VOZES.map(v=>`<option ${v===val?'selected':''}>${v}</option>`).join('');
+  const opts = VOZES.map(v=>`<option value="${v}" ${v===val?'selected':''}>${ROTULO[v]||v}</option>`).join('');
   return `<select class="${cls}">${opts}${VOZES.includes(val)?'':`<option selected>${esc(val)}</option>`}</select>`;
 }
 
@@ -266,9 +269,11 @@ async function ouvir(el, qual){
     const t = JSON.parse(localStorage.getItem('hassTokens')||'{}');
     let eng = 'tts.google_ai_tts';
     try { eng = (await api('opcoes')).tts_engine || eng; } catch(e){}
+    let vozReal = voz;
+    if(voz===VOZ_NUVEM){ eng = 'tts.home_assistant_cloud'; vozReal = VOZ_NUVEM_REAL; }
     const r = await fetch('/api/tts_get_url', {method:'POST',
       headers:{'Authorization':'Bearer '+t.access_token, 'Content-Type':'application/json'},
-      body:JSON.stringify({engine_id:eng, message:texto, language:'pt-BR', options:{voice:voz}})});
+      body:JSON.stringify({engine_id:eng, message:texto, language:'pt-BR', options:{voice:vozReal}})});
     if(!r.ok) throw new Error('HA '+r.status);
     const j = await r.json();
     await toca(j.url);

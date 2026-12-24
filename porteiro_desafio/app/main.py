@@ -71,10 +71,24 @@ def ha_api(path: str) -> str:
     return "http://supervisor/core/api" + path
 
 
+# Vozes que NAO sao do Google AI TTS (Gemini): moram na nuvem do HA (Nabu Casa / Azure).
+# 'Brian' = en-US-BrianMultilingualNeural — a mesma voz que o Jarvis fala.
+VOZES_NUVEM = {"Brian": "en-US-BrianMultilingualNeural"}
+
+
+def destino_voz(voz: str, engine_padrao: str):
+    """-> (engine_id, nome_da_voz). Voz de nuvem vai para tts.home_assistant_cloud."""
+    v = (voz or "").strip()
+    if v in VOZES_NUVEM:
+        return "tts.home_assistant_cloud", VOZES_NUVEM[v]
+    return engine_padrao, v
+
+
 def tts_mp3(texto: str, voz: str = "", engine: str = "") -> bytes:
     """Sintetiza 'texto' no HA e devolve o MP3 (para previa no navegador)."""
     o = opcoes()
     engine = engine or o.get("tts_engine", "tts.google_ai_tts")
+    engine, voz = destino_voz(voz, engine)
     tok = token_supervisor()
     if not tok:
         raise HTTPException(500, "SUPERVISOR_TOKEN ausente (homeassistant_api precisa estar ligado)")
