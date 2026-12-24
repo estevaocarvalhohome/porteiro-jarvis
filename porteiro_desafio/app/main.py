@@ -233,7 +233,9 @@ def home():
 
 @app.get("/api/saude")
 def saude():
-    return {"ok": True, "pessoas": list(carrega()), "rostos": cp_list()}
+    return {"ok": True, "pessoas": list(carrega()), "rostos": cp_list(),
+            "supervisor_token": bool(token_supervisor()),
+            "with_contenv": any(os.path.exists(p) for p in ("/usr/bin/with-contenv", "/command/with-contenv", "/bin/with-contenv"))}
 
 
 @app.get("/api/opcoes")
